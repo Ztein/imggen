@@ -1,0 +1,13 @@
+.env
+.DS_Store
+out/
+
+# Joels egna Intric-deck-motiv och referensbilder — hålls utanför det publika repot
+deck-intric.json
+examples/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/

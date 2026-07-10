@@ -1,0 +1,23 @@
+{
+  "sharedStyle": "Handmade claymation / stop-motion style, everything sculpted from modeling clay (Plasticine): soft matte clay surface with visible fingerprints and subtle sculpting-tool marks. Warm, cozy, pedagogical mood. Soft three-point studio lighting, shallow depth of field with a gently blurred background (tilt-shift miniature feel). Earthy, muted palette on a soft beige/cream backdrop, with warm brown wooden surfaces; keep props simple, clean and uncluttered clay shapes with generous negative space. No real logos. Avoid baked-in text and small icons unless specified.",
+  "defaults": {
+    "size": "1024x1536",
+    "quality": "high",
+    "background": "opaque",
+    "output_format": "png"
+  },
+  "images": [
+    {
+      "id": "owl",
+      "prompt": "A calm clay owl wearing round glasses, reading a small book at a cozy wooden desk with a little lamp. Warm and studious."
+    },
+    {
+      "id": "fox",
+      "prompt": "A friendly clay fox sitting at a laptop in a cozy home-office scene, looking thoughtful. Plenty of negative space."
+    },
+    {
+      "id": "steps",
+      "prompt": "Three rising clay stepping-stones leading toward a friendly rounded clay doorway. Encouraging, forward-looking, minimal."
+    }
+  ]
+}
