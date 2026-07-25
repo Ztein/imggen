@@ -30,9 +30,10 @@ API:
           {"b64": "...", "output_format": "png"}
 
 Fel returneras som JSON: {"error": "...", "upstream_status": ..., "hint": ...}.
-Status: 400 = fel i din request. 429 = OpenAI rate limit ELLER slut på kvot/pengar
-(se hint — insufficient_quota betyder att kontot behöver påfyllning). 502 = annat
-OpenAI-fel; transienta 5xx har redan fått automatiska omförsök på servern.
+Status: 400 = fel i din request. 429 = OpenAI-begränsning — fältet "reason" säger
+vilken: "quota" (pengar/kvot slut — skicka inte om, kontot behöver påfyllning)
+eller "rate_limit" (sakta ner och försök igen). 502 = annat OpenAI-fel;
+transienta 5xx har redan fått automatiska omförsök på servern.
 
 OBS: OpenAI maskerar sitt innehållsfilter som "server_error" (500). Failar samma
 prompt/referensbild deterministiskt medan andra går igenom är det troligen
@@ -142,8 +143,14 @@ class _Handler(BaseHTTPRequestHandler):
             if exc.status:
                 obj["upstream_status"] = exc.status
             if exc.status == 429:
-                obj["hint"] = ("OpenAI rate limit eller slut på kvot — står det insufficient_quota "
-                               "behöver kontot på Minin fyllas på; annars: sakta ner och försök igen.")
+                # Gör skillnaden maskinläsbar: kvot/pengar slut vs vanlig rate limit.
+                if "insufficient_quota" in str(exc):
+                    obj["reason"] = "quota"
+                    obj["hint"] = ("OpenAI-kontots kvot/pengar är slut — skicka INTE om; "
+                                   "kontot på Minin behöver fyllas på.")
+                else:
+                    obj["reason"] = "rate_limit"
+                    obj["hint"] = "OpenAI rate limit — sakta ner och försök igen om en stund."
             elif exc.status == 500:
                 obj["hint"] = ("OpenAI 500 kan vara transient (omförsök är redan gjorda), men failar "
                                "samma prompt/referensbild deterministiskt medan andra går igenom är det "

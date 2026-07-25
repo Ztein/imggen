@@ -139,8 +139,9 @@ nät (t.ex. Tailscale), aldrig öppet mot internet.
 Fel returneras som JSON `{"error", "upstream_status"?, "hint"?}`:
 
 - **400** — fel i din request (saknad prompt, ogiltig base64 …).
-- **429** — OpenAI rate limit **eller slut på kvot/pengar**. Står det
-  `insufficient_quota` i felet behöver kontot fyllas på — skicka inte om.
+- **429** — OpenAI-begränsning. Fältet `reason` säger vilken:
+  `"quota"` = pengar/kvot slut — **skicka inte om**, kontot behöver påfyllning;
+  `"rate_limit"` = för högt tempo — sakta ner och försök igen.
 - **502** — annat OpenAI-fel. Transienta 5xx har redan fått automatiska
   omförsök på servern (2 extra försök med backoff) innan du ser felet.
 
