@@ -134,6 +134,26 @@ imggen-server --host 127.0.0.1 --port 8811
 Servern har ingen egen auth — kör den bara på localhost eller bakom ett privat
 nät (t.ex. Tailscale), aldrig öppet mot internet.
 
+### Felsemantik
+
+Fel returneras som JSON `{"error", "upstream_status"?, "hint"?}`:
+
+- **400** — fel i din request (saknad prompt, ogiltig base64 …).
+- **429** — OpenAI rate limit **eller slut på kvot/pengar**. Står det
+  `insufficient_quota` i felet behöver kontot fyllas på — skicka inte om.
+- **502** — annat OpenAI-fel. Transienta 5xx har redan fått automatiska
+  omförsök på servern (2 extra försök med backoff) innan du ser felet.
+
+### Innehållsfiltret (viktigt vid felsökning)
+
+OpenAI maskerar sitt innehållsfilter som ett generiskt `server_error` (500) —
+samma felkod som tillfälliga driftstörningar. Tumregel: **failar samma
+prompt/referensbild deterministiskt medan andra requests går igenom är det
+filtret, inte nätverket.** Kända triggers: barnrelaterade ord i prompten
+("children's room", "child's bed", "doll-house") och referensfoton med
+barnrumsinnehåll. Formulera om ("this room", "house-shaped bed") eller byt
+referensbild i stället för att felsöka infrastrukturen.
+
 ## Bildmodellen (gpt-image-2)
 - **size**: godtycklig — kanter i multiplar av 16, max 3840px, ratio max 3:1.
   Vanliga: `1024x1536` (2:3), `1280x960` (4:3), `1024x1024`, `1280x720` (16:9).

@@ -29,7 +29,14 @@ API:
         → bildbytes (image/png|jpeg|webp), eller med "response":"json":
           {"b64": "...", "output_format": "png"}
 
-Fel returneras som JSON: {"error": "..."} med status 400/502.
+Fel returneras som JSON: {"error": "...", "upstream_status": ..., "hint": ...}.
+Status: 400 = fel i din request. 429 = OpenAI rate limit ELLER slut på kvot/pengar
+(se hint — insufficient_quota betyder att kontot behöver påfyllning). 502 = annat
+OpenAI-fel; transienta 5xx har redan fått automatiska omförsök på servern.
+
+OBS: OpenAI maskerar sitt innehållsfilter som "server_error" (500). Failar samma
+prompt/referensbild deterministiskt medan andra går igenom är det troligen
+filtret — formulera om prompten eller byt referensbild, felsök inte nätverket.
 """
 
 from __future__ import annotations
@@ -85,8 +92,12 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path in ("/healthz", "/health"):
             self._send_json(200, {"ok": True, "service": "imggen", "version": __version__,
                                   "model": DEFAULT_MODEL})
+        elif self.path == "/":
+            # Självdokumentation: en agent som bara känner endpointen hittar API:t här.
+            self._send_json(200, {"service": "imggen", "version": __version__,
+                                  "model": DEFAULT_MODEL, "usage": __doc__})
         else:
-            self._send_json(404, {"error": "okänd väg — använd GET /healthz eller POST /generate"})
+            self._send_json(404, {"error": "okänd väg — GET / (API-doc), GET /healthz eller POST /generate"})
 
     def do_POST(self):  # noqa: N802
         if self.path != "/generate":
@@ -124,7 +135,21 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": str(exc)})
             return
         except ImageGenError as exc:
-            self._send_json(502, {"error": str(exc)})
+            # Släpp igenom uppströms status där den är en tydlig signal för klienten;
+            # övriga OpenAI-fel blir 502 (transienta 5xx har redan fått omförsök i _core).
+            status = exc.status if exc.status in (400, 401, 402, 403, 429) else 502
+            obj = {"error": str(exc)}
+            if exc.status:
+                obj["upstream_status"] = exc.status
+            if exc.status == 429:
+                obj["hint"] = ("OpenAI rate limit eller slut på kvot — står det insufficient_quota "
+                               "behöver kontot på Minin fyllas på; annars: sakta ner och försök igen.")
+            elif exc.status == 500:
+                obj["hint"] = ("OpenAI 500 kan vara transient (omförsök är redan gjorda), men failar "
+                               "samma prompt/referensbild deterministiskt medan andra går igenom är det "
+                               "troligen OpenAI:s innehållsfilter — formulera om prompten eller byt "
+                               "referensbild.")
+            self._send_json(status, obj)
             return
 
         if req.get("response") == "json":

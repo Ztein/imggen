@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -30,7 +31,15 @@ _MIME_TYPES = {
 
 
 class ImageGenError(RuntimeError):
-    """Fel vid bildgenerering (t.ex. API-fel eller saknad nyckel)."""
+    """Fel vid bildgenerering (t.ex. API-fel eller saknad nyckel).
+
+    ``status`` är uppströms HTTP-status från OpenAI om felet kom därifrån
+    (t.ex. 429 vid rate limit/slut på kvot), annars None.
+    """
+
+    def __init__(self, message: str, status: Optional[int] = None):
+        super().__init__(message)
+        self.status = status
 
 
 def resolve_api_key(api_key: Optional[str] = None) -> str:
@@ -55,24 +64,41 @@ def resolve_api_key(api_key: Optional[str] = None) -> str:
     )
 
 
-def _request(url: str, data: bytes, content_type: str, api_key: str, timeout: int) -> dict:
-    req = urllib.request.Request(
-        url,
-        data=data,
-        method="POST",
-        headers={
-            "Content-Type": content_type,
-            "Authorization": f"Bearer {api_key}",
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        raise ImageGenError(f"API {exc.code}: {body[:400]}") from None
-    except urllib.error.URLError as exc:
-        raise ImageGenError(f"Nätverksfel: {exc.reason}") from None
+# Uppströmsfel värda ett nytt försök. 429 räknas hit UTOM när kvoten är slut
+# (insufficient_quota) — det ska nå klienten direkt som en tydlig signal.
+_RETRY_STATUSES = {500, 502, 503, 504}
+
+
+def _request(
+    url: str, data: bytes, content_type: str, api_key: str, timeout: int, retries: int = 2
+) -> dict:
+    last_err: Optional[ImageGenError] = None
+    for attempt in range(retries + 1):
+        req = urllib.request.Request(
+            url,
+            data=data,
+            method="POST",
+            headers={
+                "Content-Type": content_type,
+                "Authorization": f"Bearer {api_key}",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")
+            last_err = ImageGenError(f"API {exc.code}: {body[:400]}", status=exc.code)
+            retryable = exc.code in _RETRY_STATUSES or (
+                exc.code == 429 and "insufficient_quota" not in body
+            )
+            if not retryable:
+                break
+        except urllib.error.URLError as exc:
+            last_err = ImageGenError(f"Nätverksfel: {exc.reason}")
+        if attempt < retries:
+            time.sleep(5 * (attempt + 1))
+    raise last_err from None
 
 
 def _encode_multipart(fields: dict, files: list[tuple[str, Path]]) -> tuple[bytes, str]:
