@@ -19,7 +19,7 @@ API:
           "quality": "low|medium|high|auto",
           "background": "opaque|transparent",
           "output_format": "png|jpeg|webp",
-          "input_fidelity": "low|high",     # bara med refs
+          "input_fidelity": "...",          # OBS: stöds EJ av gpt-image-2 → 400 från OpenAI
           "refs": [                          # valfria referensbilder
             {"b64": "<base64>", "name": "rum.jpg"},
             "<base64>"                       # eller bara strängen (antas png)

@@ -45,7 +45,6 @@ generate("a calm clay fox reading a report", style=CLAY, out_path="out/fox.png")
 generate(
     "Furnish this room in Scandinavian style with oak floor and a light grey sofa",
     refs=["rum.jpg", "stilreferens.png"],
-    input_fidelity="high",  # bevara mer detalj från referenserna
     out_path="out/rum-ny.png",
 )
 
@@ -68,7 +67,7 @@ for r in results:
 |-------|---------|-----------|
 | `prompt` | — | motivbeskrivning (engelska funkar bäst) |
 | `refs` | `None` | sökvägar till referensbilder (png/jpeg/webp) som grund — då används edits-endpointen |
-| `input_fidelity` | `None` | `high` = bevara mer detalj från referensbilderna (bara med `refs`) |
+| `input_fidelity` | `None` | **stöds ej av gpt-image-2** (OpenAI svarar 400) — fanns i gpt-image-1; skicka inte |
 | `style` | `None` | gemensam stilrad, klistras in före prompten |
 | `size` | `1024x1536` | godtycklig, kanter i multiplar av 16 (t.ex. `1280x960`, `1024x1024`) |
 | `quality` | `high` | `low` / `medium` / `high` / `auto` |
@@ -89,7 +88,7 @@ imggen --prompt "a calm clay fox reading a report" --id fox --style "$CLAY"
 
 # Med referensbilder som grund (upprepa --ref för flera)
 imggen --prompt "Furnish this room in Scandinavian style" \
-  --ref rum.jpg --ref stilreferens.png --input-fidelity high --id rum-ny
+  --ref rum.jpg --ref stilreferens.png --id rum-ny
 
 # En hel kö från en fil (se prompts.json)
 imggen --file prompts.json                 # alla som saknas i out/
@@ -105,7 +104,7 @@ imggen --file prompts.json -c 6             # 6 parallella i stället för 10
   "images": [
     { "id": "min-bild", "prompt": "engelsk motivbeskrivning", "size": "1024x1536" },
     { "id": "med-referens", "prompt": "furnish this room ...",
-      "refs": ["rum.jpg"], "input_fidelity": "high" }
+      "refs": ["rum.jpg"] }
   ]
 }
 ```
@@ -127,7 +126,7 @@ imggen-server --host 127.0.0.1 --port 8811
 
 - `GET /healthz` → `{"ok": true, ...}`
 - `POST /generate` med JSON: `prompt` (krävs), `style`, `size`, `quality`,
-  `background`, `output_format`, `input_fidelity`, `refs`
+  `background`, `output_format`, `refs`
   (lista av `{"b64": "<base64>", "name": "rum.jpg"}` eller rena base64-strängar)
   och `response` (`image` = råa bildbytes, default; `json` = `{"b64", "output_format"}`).
 

@@ -147,8 +147,9 @@ def generate(
 
     ``refs`` är sökvägar till referensbilder (png/jpeg/webp) som skickas med som
     grund — t.ex. ett rumsfoto att möblera om eller en stilreferens. Med refs
-    används edits-endpointen i stället för generations. ``input_fidelity="high"``
-    får modellen att bevara mer detalj från referensbilderna.
+    används edits-endpointen i stället för generations. ``input_fidelity`` skickas
+    vidare om satt, men OBS: gpt-image-2 stöder inte parametern (OpenAI svarar
+    400) — den fanns i gpt-image-1. Utelämna den med gpt-image-2.
     """
     api_key = resolve_api_key(api_key)
     full_prompt = f"{style}\n\n{prompt}" if style else prompt
