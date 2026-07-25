@@ -41,6 +41,14 @@ data = generate("a calm clay fox reading a report", style=CLAY)
 # En bild → sparad fil (returnerar Path)
 generate("a calm clay fox reading a report", style=CLAY, out_path="out/fox.png")
 
+# Med referensbilder som grund (t.ex. ett rumsfoto att möblera om)
+generate(
+    "Furnish this room in Scandinavian style with oak floor and a light grey sofa",
+    refs=["rum.jpg", "stilreferens.png"],
+    input_fidelity="high",  # bevara mer detalj från referenserna
+    out_path="out/rum-ny.png",
+)
+
 # Många parallellt
 results = generate_batch(
     [
@@ -59,6 +67,8 @@ for r in results:
 | param | default | betydelse |
 |-------|---------|-----------|
 | `prompt` | — | motivbeskrivning (engelska funkar bäst) |
+| `refs` | `None` | sökvägar till referensbilder (png/jpeg/webp) som grund — då används edits-endpointen |
+| `input_fidelity` | `None` | `high` = bevara mer detalj från referensbilderna (bara med `refs`) |
 | `style` | `None` | gemensam stilrad, klistras in före prompten |
 | `size` | `1024x1536` | godtycklig, kanter i multiplar av 16 (t.ex. `1280x960`, `1024x1024`) |
 | `quality` | `high` | `low` / `medium` / `high` / `auto` |
@@ -77,6 +87,10 @@ Varje order kan ha `styleOverride` för att avvika från den gemensamma stilen.
 # En bild direkt
 imggen --prompt "a calm clay fox reading a report" --id fox --style "$CLAY"
 
+# Med referensbilder som grund (upprepa --ref för flera)
+imggen --prompt "Furnish this room in Scandinavian style" \
+  --ref rum.jpg --ref stilreferens.png --input-fidelity high --id rum-ny
+
 # En hel kö från en fil (se prompts.json)
 imggen --file prompts.json                 # alla som saknas i out/
 imggen --file prompts.json --force id1 id2  # tvinga om, bara vissa id
@@ -89,13 +103,36 @@ imggen --file prompts.json -c 6             # 6 parallella i stället för 10
   "sharedStyle": "... gemensam stilrad ...",
   "defaults": { "size": "1024x1536", "quality": "high", "output_format": "png" },
   "images": [
-    { "id": "min-bild", "prompt": "engelsk motivbeskrivning", "size": "1024x1536" }
+    { "id": "min-bild", "prompt": "engelsk motivbeskrivning", "size": "1024x1536" },
+    { "id": "med-referens", "prompt": "furnish this room ...",
+      "refs": ["rum.jpg"], "input_fidelity": "high" }
   ]
 }
 ```
 
+`refs` kan även ligga i `defaults` (gäller då alla bilder). Relativa sökvägar i
+filen tolkas relativt filens mapp; `--ref` på kommandoraden relativt arbetsmappen.
+
 Den medföljande [`prompts.json`](prompts.json) innehåller ett färdigt exempel
 (clay-stil + en uppsättning motiv).
+
+## Kör som server (HTTP-API)
+
+`imggen-server` startar ett litet HTTP-API (bara stdlib) så att andra processer
+kan generera bilder utan egen nyckel — nyckeln ligger hos servern:
+
+```bash
+imggen-server --host 127.0.0.1 --port 8811
+```
+
+- `GET /healthz` → `{"ok": true, ...}`
+- `POST /generate` med JSON: `prompt` (krävs), `style`, `size`, `quality`,
+  `background`, `output_format`, `input_fidelity`, `refs`
+  (lista av `{"b64": "<base64>", "name": "rum.jpg"}` eller rena base64-strängar)
+  och `response` (`image` = råa bildbytes, default; `json` = `{"b64", "output_format"}`).
+
+Servern har ingen egen auth — kör den bara på localhost eller bakom ett privat
+nät (t.ex. Tailscale), aldrig öppet mot internet.
 
 ## Bildmodellen (gpt-image-2)
 - **size**: godtycklig — kanter i multiplar av 16, max 3840px, ratio max 3:1.

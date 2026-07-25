@@ -32,6 +32,14 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("-p", "--prompt", help="Ad-hoc: generera en bild direkt från denna prompt.")
     p.add_argument("--id", help="id/filnamn för ad-hoc-bilden (default 'image').")
     p.add_argument("--style", help="Gemensam stilrad som klistras in före prompten.")
+    p.add_argument(
+        "-r", "--ref", action="append", default=None, metavar="BILD",
+        help="Referensbild (png/jpeg/webp) som grund. Kan upprepas för flera.",
+    )
+    p.add_argument(
+        "--input-fidelity", choices=["low", "high"], default=None,
+        help="'high' bevarar mer detalj från referensbilderna.",
+    )
     p.add_argument("--size", default=None, help=f"Bildstorlek (default {DEFAULT_SIZE} eller filens defaults).")
     p.add_argument("--quality", default=None, help="low / medium / high / auto.")
     p.add_argument("-o", "--out", default="out", help="Utmapp (default ./out).")
@@ -73,14 +81,29 @@ def main(argv: list[str] | None = None) -> int:
         }]
         if args.quality:
             orders[0]["quality"] = args.quality
+        if args.ref:
+            orders[0]["refs"] = args.ref
+        if args.input_fidelity:
+            orders[0]["input_fidelity"] = args.input_fidelity
     elif args.file:
         style, defaults, images = load_orders_file(args.file)
         if args.style:
             style = args.style
         if args.size:
             defaults = {**defaults, "size": args.size}
+        # Relativa referenssökvägar i filen tolkas relativt filens mapp.
+        base = Path(args.file).resolve().parent
+        for coll in (defaults, *images):
+            if coll.get("refs"):
+                coll["refs"] = [
+                    r if Path(r).is_absolute() else str(base / r) for r in coll["refs"]
+                ]
         if args.quality:
             defaults = {**defaults, "quality": args.quality}
+        if args.ref:
+            defaults = {**defaults, "refs": args.ref}
+        if args.input_fidelity:
+            defaults = {**defaults, "input_fidelity": args.input_fidelity}
         orders = [o for o in images if o["id"] in args.ids] if args.ids else images
         if not orders:
             if not images:

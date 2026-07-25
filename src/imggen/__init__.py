@@ -10,6 +10,9 @@ Exempel:
     # En bild, sparad till fil:
     generate("...", style=CLAY_STYLE, out_path="out/fox.png")
 
+    # Med referensbilder som grund (edits-endpointen):
+    generate("furnish this room ...", refs=["rum.jpg"], input_fidelity="high")
+
     # Många parallellt:
     generate_batch(
         [{"id": "fox", "prompt": "..."}, {"id": "owl", "prompt": "..."}],
@@ -41,4 +44,4 @@ __all__ = [
     "DEFAULT_SIZE",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

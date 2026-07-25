@@ -17,8 +17,16 @@ from typing import Callable, Iterable, Optional
 
 DEFAULT_MODEL = "gpt-image-2"
 ENDPOINT = "https://api.openai.com/v1/images/generations"
+EDIT_ENDPOINT = "https://api.openai.com/v1/images/edits"
 DEFAULT_SIZE = "1024x1536"
 DEFAULT_TIMEOUT = 300  # bildgenerering kan ta ett par minuter
+
+_MIME_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
 
 
 class ImageGenError(RuntimeError):
@@ -47,14 +55,13 @@ def resolve_api_key(api_key: Optional[str] = None) -> str:
     )
 
 
-def _post(payload: dict, api_key: str, timeout: int) -> dict:
-    data = json.dumps(payload).encode("utf-8")
+def _request(url: str, data: bytes, content_type: str, api_key: str, timeout: int) -> dict:
     req = urllib.request.Request(
-        ENDPOINT,
+        url,
         data=data,
         method="POST",
         headers={
-            "Content-Type": "application/json",
+            "Content-Type": content_type,
             "Authorization": f"Bearer {api_key}",
         },
     )
@@ -68,14 +75,38 @@ def _post(payload: dict, api_key: str, timeout: int) -> dict:
         raise ImageGenError(f"Nätverksfel: {exc.reason}") from None
 
 
+def _encode_multipart(fields: dict, files: list[tuple[str, Path]]) -> tuple[bytes, str]:
+    """Bygg en multipart/form-data-kropp (stdlib har ingen färdig encoder)."""
+    boundary = "imggen" + os.urandom(12).hex()
+    buf = bytearray()
+
+    def add(text: str) -> None:
+        buf.extend(text.encode("utf-8"))
+
+    for name, value in fields.items():
+        add(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n')
+    for field, path in files:
+        mime = _MIME_TYPES.get(path.suffix.lower(), "application/octet-stream")
+        add(
+            f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; '
+            f'filename="{path.name}"\r\nContent-Type: {mime}\r\n\r\n'
+        )
+        buf.extend(path.read_bytes())
+        add("\r\n")
+    add(f"--{boundary}--\r\n")
+    return bytes(buf), boundary
+
+
 def generate(
     prompt: str,
     *,
+    refs: Optional[Iterable[os.PathLike | str]] = None,
     style: Optional[str] = None,
     size: str = DEFAULT_SIZE,
     quality: str = "high",
     background: str = "opaque",
     output_format: str = "png",
+    input_fidelity: Optional[str] = None,
     model: str = DEFAULT_MODEL,
     api_key: Optional[str] = None,
     out_path: Optional[os.PathLike | str] = None,
@@ -87,19 +118,48 @@ def generate(
     (``Path``) returneras i stället.
 
     ``style`` klistras in före prompten (den gemensamma stilraden) om den anges.
+
+    ``refs`` är sökvägar till referensbilder (png/jpeg/webp) som skickas med som
+    grund — t.ex. ett rumsfoto att möblera om eller en stilreferens. Med refs
+    används edits-endpointen i stället för generations. ``input_fidelity="high"``
+    får modellen att bevara mer detalj från referensbilderna.
     """
     api_key = resolve_api_key(api_key)
     full_prompt = f"{style}\n\n{prompt}" if style else prompt
-    payload = {
-        "model": model,
-        "prompt": full_prompt,
-        "size": size,
-        "quality": quality,
-        "background": background,
-        "output_format": output_format,
-        "n": 1,
-    }
-    resp = _post(payload, api_key, timeout)
+
+    if refs:
+        ref_paths = [Path(r) for r in refs]
+        missing = [str(p) for p in ref_paths if not p.is_file()]
+        if missing:
+            raise ImageGenError(f"Referensbild saknas: {', '.join(missing)}")
+        fields = {
+            "model": model,
+            "prompt": full_prompt,
+            "size": size,
+            "quality": quality,
+            "background": background,
+            "output_format": output_format,
+            "n": "1",
+        }
+        if input_fidelity:
+            fields["input_fidelity"] = input_fidelity
+        body, boundary = _encode_multipart(fields, [("image[]", p) for p in ref_paths])
+        resp = _request(
+            EDIT_ENDPOINT, body, f"multipart/form-data; boundary={boundary}", api_key, timeout
+        )
+    else:
+        payload = {
+            "model": model,
+            "prompt": full_prompt,
+            "size": size,
+            "quality": quality,
+            "background": background,
+            "output_format": output_format,
+            "n": 1,
+        }
+        resp = _request(
+            ENDPOINT, json.dumps(payload).encode("utf-8"), "application/json", api_key, timeout
+        )
     try:
         b64 = resp["data"][0]["b64_json"]
     except (KeyError, IndexError):
@@ -141,7 +201,8 @@ def generate_batch(
     """Generera många bilder parallellt (upp till ``concurrency`` samtidigt).
 
     Varje ``order`` är en dict med minst ``id`` och ``prompt``, plus valfria
-    ``size``/``quality``/``background``/``output_format``/``styleOverride``.
+    ``size``/``quality``/``background``/``output_format``/``styleOverride``/
+    ``refs`` (lista med sökvägar till referensbilder)/``input_fidelity``.
 
     ``on_event(kind, payload)`` anropas för progress med kind i
     {"start", "done", "error", "skip"}.
@@ -168,7 +229,9 @@ def generate_batch(
         try:
             saved = generate(
                 order["prompt"],
+                refs=order.get("refs") or defaults.get("refs"),
                 style=order.get("styleOverride", style),
+                input_fidelity=order.get("input_fidelity") or defaults.get("input_fidelity"),
                 size=order.get("size") or defaults.get("size") or DEFAULT_SIZE,
                 quality=order.get("quality") or defaults.get("quality") or "high",
                 background=order.get("background") or defaults.get("background") or "opaque",

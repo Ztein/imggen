@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "imggen"
-version = "0.1.0"
+version = "0.2.0"
 description = "Generera bilder med OpenAI gpt-image-2, med en gemensam stil. CLI + bibliotek, inga externa beroenden."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -15,6 +15,7 @@ dependencies = []
 
 [project.scripts]
 imggen = "imggen.cli:main"
+imggen-server = "imggen.server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

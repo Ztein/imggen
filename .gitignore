@@ -11,3 +11,6 @@ __pycache__/
 build/
 dist/
 .venv/
+
+# Lokala designprojekt som använder tjänsten — inte del av paketet
+inredning/
