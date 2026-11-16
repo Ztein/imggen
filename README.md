@@ -1,6 +1,8 @@
 # imggen
 
-Generera bilder med OpenAI:s bildmodell **`gpt-image-2`** ("Image 2"), med en
+Generera bilder med OpenAI:s bildmodell **`gpt-image-2`** ("Image 2") — eller med
+öppna modeller via Replicate (**Qwen-Image-2.1**, **FLUX 3 Image Klein**) och
+fal.ai (**FLUX 3 Image Klein**, **Fibo 2.0**) — med en
 **gemensam stilrad** så att alla bilder hänger ihop. Kör **upp till 10 parallellt**.
 CLI **och** importbart bibliotek. **Inga externa beroenden** — bara Python 3.9+.
 
@@ -24,7 +26,33 @@ Sätts via miljövariabel, argument, eller `.env` i arbetsmappen:
 
 ```bash
 export OPENAI_API_KEY=sk-...
+export REPLICATE_API_TOKEN=r8_...   # qwen-image-2.1, flux-3-klein-replicate
+export FAL_KEY=...                  # flux-3-klein, fibo-2
 ```
+
+## Modeller
+
+Välj med `model=` / `--model`. Default är `gpt-image-2`.
+
+| `model` | Leverantör | Nyckel | Referensbilder | Storlek | Format |
+|---------|------------|--------|----------------|---------|--------|
+| `gpt-image-2` | OpenAI | `OPENAI_API_KEY` | flera | godtycklig, multiplar av 16 | png / jpeg / webp, transparent |
+| `qwen-image-2.1` | Replicate (Alibaba, öppna vikter, körs på H100) | `REPLICATE_API_TOKEN` | upp till 10 | avrundas till multiplar av 32 | png / webp |
+| `flux-3-klein-replicate` | Replicate (Black Forest Labs, körs på L40S) | `REPLICATE_API_TOKEN` | **inga** (bara text-till-bild) | multiplar av 16, max 4 MP | png |
+| `flux-3-klein` | fal.ai (Black Forest Labs, öppna vikter) | `FAL_KEY` | upp till 10 | exakt, 256–4096 px per sida | png / jpeg / webp |
+| `fibo-2` | fal.ai (Bria, öppna vikter) | `FAL_KEY` | 1–4 | närmaste bildformat vid ≈1 MP | bara png |
+
+De öppna modellerna stöder inte `background="transparent"` och ignorerar
+`quality`/`input_fidelity`. Med referensbilder: skriv prompten som en beskrivning
+av målbilden och hänvisa till bilderna i ordning ("the first image", "the second
+image"). Hos fal skickas bilderna med `sync_mode`, så de sparas inte i fal:s
+historik. Hos Replicate går referensbilder under 1 MB som data-URI, större laddas
+upp via Replicates Files-API. Replicate tar betalt per GPU-sekund; ett konto utan
+krediter ger 402 (skicka inte om förrän kontot är påfyllt).
+
+Licens för vikterna (spelar roll först om något ska bli produktion): FLUX 3 Klein
+är fri för kommersiellt bruk under 5 MUSD i årsomsättning; Qwen-Image-2.1 och
+Fibo 2.0 är icke-kommersiella (forskning/utvärdering) för egen drift.
 
 ## Använd som bibliotek
 
@@ -47,6 +75,10 @@ generate(
     refs=["rum.jpg", "stilreferens.png"],
     out_path="out/rum-ny.png",
 )
+
+# Öppen modell via fal.ai — samma anrop
+generate("Furnish this room in Scandinavian style", refs=["rum.jpg"],
+         model="flux-3-klein", out_path="out/rum-klein.png")
 
 # Många parallellt
 results = generate_batch(
@@ -73,6 +105,7 @@ for r in results:
 | `quality` | `high` | `low` / `medium` / `high` / `auto` |
 | `background` | `opaque` | `opaque` / `transparent` |
 | `output_format` | `png` | `png` / `jpeg` / `webp` |
+| `model` | `gpt-image-2` | se [Modeller](#modeller) |
 | `out_path` | `None` | om satt: skriv fil och returnera `Path`, annars returnera `bytes` |
 | `api_key` | `None` | annars miljövariabel / `.env` |
 
@@ -94,7 +127,23 @@ imggen --prompt "Furnish this room in Scandinavian style" \
 imggen --file prompts.json                 # alla som saknas i out/
 imggen --file prompts.json --force id1 id2  # tvinga om, bara vissa id
 imggen --file prompts.json -c 6             # 6 parallella i stället för 10
+imggen --file prompts.json -m flux-3-klein -o out/klein   # öppen modell
 ```
+
+## Blindjämförelse mellan modeller
+
+`imggen-compare` kör samma beställningar genom flera modeller och bygger en
+HTML-sida där bilderna visas i slumpad ordning (A, B, C) utan modellnamn. Klicka
+på bästa bilden i varje rad; "Visa facit" avslöjar modellerna och räknar ihop.
+
+```bash
+imggen-compare --file prompts.json                       # alla modeller som har nyckel
+imggen-compare --file prompts.json -m gpt-image-2 -m qwen-image-2.1
+imggen-compare --prompt "Furnish this room ..." --ref rum.jpg --id rum
+```
+
+Bilderna hamnar i `out/compare/<modell>/<id>.png`, sidan i `out/compare/index.html`.
+Befintliga bilder återanvänds (`--force` gör om). En modell utan nyckel hoppas över.
 
 ### `prompts.json`-format
 ```json
@@ -124,8 +173,9 @@ kan generera bilder utan egen nyckel — nyckeln ligger hos servern:
 imggen-server --host 127.0.0.1 --port 8811
 ```
 
-- `GET /healthz` → `{"ok": true, ...}`
-- `POST /generate` med JSON: `prompt` (krävs), `style`, `size`, `quality`,
+- `GET /healthz` → `{"ok": true, "models": [...], ...}` — `models` = de som har nyckel
+- `POST /generate` med JSON: `prompt` (krävs), `model` (default `gpt-image-2`; se
+  [Modeller](#modeller) — de öppna kräver respektive nyckel på servern), `style`, `size`, `quality`,
   `background`, `output_format`, `refs`
   (lista av `{"b64": "<base64>", "name": "rum.jpg"}` eller rena base64-strängar)
   och `response` (`image` = råa bildbytes, default; `json` = `{"b64", "output_format"}`).
@@ -137,7 +187,8 @@ nät (t.ex. Tailscale), aldrig öppet mot internet.
 
 Fel returneras som JSON `{"error", "upstream_status"?, "hint"?}`:
 
-- **400** — fel i din request (saknad prompt, ogiltig base64 …).
+- **400** — fel i din request (saknad prompt, ogiltig base64, okänd modell,
+  fal:s valideringsfel 422 …).
 - **429** — OpenAI-begränsning. Fältet `reason` säger vilken:
   `"quota"` = pengar/kvot slut — **skicka inte om**, kontot behöver påfyllning;
   `"rate_limit"` = för högt tempo — sakta ner och försök igen.
@@ -164,3 +215,12 @@ referensbild i stället för att felsöka infrastrukturen.
 - Lägg text på slides i PowerPoint, inte i bilden — genererad text blir ofta förvrängd.
 - Ska flera bilder föreställa samma karaktär? Skriv "same character and style as ..."
   i prompten.
+
+## Tester
+
+```bash
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+```
+
+Testerna kör Replicate- och fal-backenden och servern mot lokala mockar — inga
+riktiga anrop, inga kostnader.

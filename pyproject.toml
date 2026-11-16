@@ -4,18 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "imggen"
-version = "0.3.1"
-description = "Generera bilder med OpenAI gpt-image-2, med en gemensam stil. CLI + bibliotek, inga externa beroenden."
+version = "0.4.0"
+description = "Generera bilder med OpenAI gpt-image-2 eller öppna modeller (Qwen-Image-2.1, FLUX 3 Klein, Fibo 2.0) via Replicate/fal.ai, med en gemensam stil. CLI + bibliotek, inga externa beroenden."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "MIT" }
 authors = [{ name = "Joel Stenberg" }]
-keywords = ["openai", "gpt-image", "image-generation", "claymation"]
+keywords = ["openai", "gpt-image", "replicate", "fal", "flux", "qwen-image", "image-generation", "claymation"]
 dependencies = []
 
 [project.scripts]
 imggen = "imggen.cli:main"
 imggen-server = "imggen.server:main"
+imggen-compare = "imggen.compare:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

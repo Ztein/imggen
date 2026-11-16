@@ -15,6 +15,7 @@ from pathlib import Path
 from ._core import (
     DEFAULT_MODEL,
     DEFAULT_SIZE,
+    MODELS,
     BatchResult,
     ImageGenError,
     generate_batch,
@@ -25,7 +26,8 @@ from ._core import (
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="imggen",
-        description="Generera bilder med OpenAI gpt-image-2 (parallellt, med gemensam stil).",
+        description="Generera bilder med gpt-image-2 eller öppna modeller via fal.ai "
+        "(parallellt, med gemensam stil).",
     )
     p.add_argument("ids", nargs="*", help="Kör bara dessa id ur --file-kön.")
     p.add_argument("-f", "--file", help="prompts.json med sharedStyle/defaults/images.")
@@ -45,7 +47,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("-o", "--out", default="out", help="Utmapp (default ./out).")
     p.add_argument("-c", "--concurrency", type=int, default=10, help="Antal parallella (default 10).")
     p.add_argument("--force", action="store_true", help="Gör om även bilder som redan finns.")
-    p.add_argument("--model", default=DEFAULT_MODEL, help=f"Modell (default {DEFAULT_MODEL}).")
+    p.add_argument(
+        "-m", "--model", default=DEFAULT_MODEL, choices=MODELS,
+        help=f"Modell (default {DEFAULT_MODEL}). qwen-image-2.1/flux-3-klein-replicate kräver "
+        "REPLICATE_API_TOKEN; flux-3-klein/fibo-2 kräver FAL_KEY.",
+    )
     return p
 
 

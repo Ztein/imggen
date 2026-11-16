@@ -1,4 +1,8 @@
-"""Kärnlogik: anropa OpenAI:s bildmodell (gpt-image-2) och spara bilder.
+"""Kärnlogik: generera bilder och spara dem.
+
+Standardmodellen är OpenAI:s gpt-image-2. Öppna modeller nås med samma anrop —
+välj med ``model=``: via Replicate (Qwen-Image-2.1, FLUX 3 Image Klein) eller
+via fal.ai (FLUX 3 Image Klein, Fibo 2.0).
 
 Inga externa beroenden — bara standardbiblioteket.
 """
@@ -16,7 +20,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable, Optional
 
+from . import _fal, _replicate
+
 DEFAULT_MODEL = "gpt-image-2"
+OPENAI_MODELS = ("gpt-image-2",)
+MODELS = OPENAI_MODELS + tuple(_replicate.REPLICATE_MODELS) + tuple(_fal.FAL_MODELS)
 ENDPOINT = "https://api.openai.com/v1/images/generations"
 EDIT_ENDPOINT = "https://api.openai.com/v1/images/edits"
 DEFAULT_SIZE = "1024x1536"
@@ -33,7 +41,7 @@ _MIME_TYPES = {
 class ImageGenError(RuntimeError):
     """Fel vid bildgenerering (t.ex. API-fel eller saknad nyckel).
 
-    ``status`` är uppströms HTTP-status från OpenAI om felet kom därifrån
+    ``status`` är uppströms HTTP-status (OpenAI, Replicate eller fal) om felet kom därifrån
     (t.ex. 429 vid rate limit/slut på kvot), annars None.
     """
 
@@ -42,11 +50,18 @@ class ImageGenError(RuntimeError):
         self.status = status
 
 
-def resolve_api_key(api_key: Optional[str] = None) -> str:
-    """Hämta nyckel: argument > miljövariabel OPENAI_API_KEY > .env i cwd."""
+def key_env_for(model: str) -> str:
+    """Vilken miljövariabel som håller nyckeln för en modell."""
+    if model in _replicate.REPLICATE_MODELS:
+        return "REPLICATE_API_TOKEN"
+    return "FAL_KEY" if model in _fal.FAL_MODELS else "OPENAI_API_KEY"
+
+
+def resolve_api_key(api_key: Optional[str] = None, env_var: str = "OPENAI_API_KEY") -> str:
+    """Hämta nyckel: argument > miljövariabel ``env_var`` > .env i cwd."""
     if api_key:
         return api_key
-    env = os.environ.get("OPENAI_API_KEY")
+    env = os.environ.get(env_var)
     if env:
         return env
     dotenv = Path.cwd() / ".env"
@@ -56,10 +71,10 @@ def resolve_api_key(api_key: Optional[str] = None) -> str:
             if not line or line.startswith("#") or "=" not in line:
                 continue
             key, _, val = line.partition("=")
-            if key.strip() == "OPENAI_API_KEY":
+            if key.strip() == env_var:
                 return val.strip().strip("'\"")
     raise ImageGenError(
-        "Ingen OPENAI_API_KEY hittades. Sätt miljövariabeln, skicka api_key=..., "
+        f"Ingen {env_var} hittades. Sätt miljövariabeln, skicka api_key=..., "
         "eller lägg den i en .env-fil."
     )
 
@@ -70,8 +85,9 @@ _RETRY_STATUSES = {500, 502, 503, 504}
 
 
 def _request(
-    url: str, data: bytes, content_type: str, api_key: str, timeout: int, retries: int = 2
+    url: str, data: bytes, content_type: str, auth: str, timeout: int, retries: int = 2
 ) -> dict:
+    """POST med omförsök. ``auth`` är hela Authorization-värdet ("Bearer …"/"Key …")."""
     last_err: Optional[ImageGenError] = None
     for attempt in range(retries + 1):
         req = urllib.request.Request(
@@ -80,7 +96,7 @@ def _request(
             method="POST",
             headers={
                 "Content-Type": content_type,
-                "Authorization": f"Bearer {api_key}",
+                "Authorization": auth,
             },
         )
         try:
@@ -150,15 +166,41 @@ def generate(
     används edits-endpointen i stället för generations. ``input_fidelity`` skickas
     vidare om satt, men OBS: gpt-image-2 stöder inte parametern (OpenAI svarar
     400) — den fanns i gpt-image-1. Utelämna den med gpt-image-2.
+
+    ``model`` väljer backend: ``gpt-image-2`` (OpenAI, nyckel OPENAI_API_KEY),
+    en öppen modell via Replicate — ``qwen-image-2.1`` / ``flux-3-klein-replicate``
+    (nyckel REPLICATE_API_TOKEN) — eller via fal.ai — ``flux-3-klein`` /
+    ``fibo-2`` (nyckel FAL_KEY). ``api_key`` tolkas som nyckeln för vald
+    leverantör. De öppna modellerna stöder inte transparent bakgrund;
+    ``quality`` och ``input_fidelity`` ignoreras.
     """
-    api_key = resolve_api_key(api_key)
+    if model not in MODELS:
+        raise ValueError(f"Okänd modell {model!r}. Välj bland: {', '.join(MODELS)}")
+    api_key = resolve_api_key(api_key, key_env_for(model))
     full_prompt = f"{style}\n\n{prompt}" if style else prompt
 
-    if refs:
-        ref_paths = [Path(r) for r in refs]
-        missing = [str(p) for p in ref_paths if not p.is_file()]
-        if missing:
-            raise ImageGenError(f"Referensbild saknas: {', '.join(missing)}")
+    ref_paths = [Path(r) for r in refs] if refs else []
+    missing = [str(p) for p in ref_paths if not p.is_file()]
+    if missing:
+        raise ImageGenError(f"Referensbild saknas: {', '.join(missing)}")
+
+    if model not in OPENAI_MODELS and background == "transparent":
+        raise ValueError(f"{model} stöder inte transparent bakgrund — använd gpt-image-2")
+    if model in _replicate.REPLICATE_MODELS:
+        image_bytes = _replicate.generate_replicate(
+            model, full_prompt, ref_paths=ref_paths, size=size, output_format=output_format,
+            api_key=api_key, timeout=timeout, error_cls=ImageGenError,
+        )
+        return _write_or_return(image_bytes, out_path)
+    if model in _fal.FAL_MODELS:
+        image_bytes = _fal.generate_fal(
+            model, full_prompt, ref_paths=ref_paths, size=size, output_format=output_format,
+            api_key=api_key, timeout=timeout, request=_request, error_cls=ImageGenError,
+        )
+        return _write_or_return(image_bytes, out_path)
+
+    auth = f"Bearer {api_key}"
+    if ref_paths:
         fields = {
             "model": model,
             "prompt": full_prompt,
@@ -172,7 +214,7 @@ def generate(
             fields["input_fidelity"] = input_fidelity
         body, boundary = _encode_multipart(fields, [("image[]", p) for p in ref_paths])
         resp = _request(
-            EDIT_ENDPOINT, body, f"multipart/form-data; boundary={boundary}", api_key, timeout
+            EDIT_ENDPOINT, body, f"multipart/form-data; boundary={boundary}", auth, timeout
         )
     else:
         payload = {
@@ -185,14 +227,16 @@ def generate(
             "n": 1,
         }
         resp = _request(
-            ENDPOINT, json.dumps(payload).encode("utf-8"), "application/json", api_key, timeout
+            ENDPOINT, json.dumps(payload).encode("utf-8"), "application/json", auth, timeout
         )
     try:
         b64 = resp["data"][0]["b64_json"]
     except (KeyError, IndexError):
         raise ImageGenError(f"Oväntat svar: {json.dumps(resp)[:300]}") from None
-    image_bytes = base64.b64decode(b64)
+    return _write_or_return(base64.b64decode(b64), out_path)
 
+
+def _write_or_return(image_bytes: bytes, out_path: Optional[os.PathLike | str]) -> bytes | Path:
     if out_path is not None:
         out = Path(out_path)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -238,7 +282,7 @@ def generate_batch(
     orders = list(orders)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    key = resolve_api_key(api_key)
+    key = resolve_api_key(api_key, key_env_for(model))
 
     def emit(kind: str, payload):
         if on_event:

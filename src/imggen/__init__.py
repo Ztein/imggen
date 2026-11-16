@@ -1,4 +1,4 @@
-"""imggen — generera bilder med OpenAI:s gpt-image-2, med en gemensam stil.
+"""imggen — generera bilder med gpt-image-2 eller öppna modeller via Replicate/fal.ai, med en gemensam stil.
 
 Exempel:
 
@@ -12,6 +12,9 @@ Exempel:
 
     # Med referensbilder som grund (edits-endpointen):
     generate("furnish this room ...", refs=["rum.jpg"], input_fidelity="high")
+
+    # Öppen modell via Replicate (kräver REPLICATE_API_TOKEN):
+    generate("...", model="qwen-image-2.1", refs=["rum.jpg"], out_path="out/rum.png")
 
     # Många parallellt:
     generate_batch(
@@ -31,6 +34,7 @@ from ._core import (
     resolve_api_key,
     DEFAULT_MODEL,
     DEFAULT_SIZE,
+    MODELS,
 )
 
 __all__ = [
@@ -42,6 +46,7 @@ __all__ = [
     "ImageGenError",
     "DEFAULT_MODEL",
     "DEFAULT_SIZE",
+    "MODELS",
 ]
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"

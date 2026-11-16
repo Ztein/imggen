@@ -20,6 +20,10 @@ API:
           "background": "opaque|transparent",
           "output_format": "png|jpeg|webp",
           "input_fidelity": "...",          # OBS: stöds EJ av gpt-image-2 → 400 från OpenAI
+          "model": "gpt-image-2",           # default; eller öppna modeller via fal.ai:
+                                            # "flux-3-klein" (≤10 refs) / "fibo-2" (≤4 refs, bara png)
+                                            # eller via Replicate: "qwen-image-2.1" (≤10 refs,
+                                            # png/webp) / "flux-3-klein-replicate" (inga refs)
           "refs": [                          # valfria referensbilder
             {"b64": "<base64>", "name": "rum.jpg"},
             "<base64>"                       # eller bara strängen (antas png)
@@ -28,6 +32,12 @@ API:
         }
         → bildbytes (image/png|jpeg|webp), eller med "response":"json":
           {"b64": "...", "output_format": "png"}
+
+De öppna modellerna kräver FAL_KEY (flux-3-klein, fibo-2) eller REPLICATE_API_TOKEN
+(qwen-image-2.1, flux-3-klein-replicate) på servern. 402 = kontot saknar krediter. De stöder inte
+"background":"transparent" och ignorerar quality/input_fidelity. Storlek: Klein tar
+exakta mått 256–4096 px; Fibo väljer närmaste bildformat vid ≈1 megapixel.
+GET /healthz visar vilka modeller som är tillgängliga (har nyckel).
 
 Fel returneras som JSON: {"error": "...", "upstream_status": ..., "hint": ...}.
 Status: 400 = fel i din request. 429 = OpenAI-begränsning — fältet "reason" säger
@@ -51,7 +61,27 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from . import __version__
-from ._core import DEFAULT_MODEL, DEFAULT_SIZE, ImageGenError, generate, resolve_api_key
+from ._core import (
+    DEFAULT_MODEL,
+    DEFAULT_SIZE,
+    MODELS,
+    ImageGenError,
+    generate,
+    key_env_for,
+    resolve_api_key,
+)
+
+
+def _available_models() -> list[str]:
+    """Modeller vars nyckel finns (env eller .env) — visas i /healthz."""
+    out = []
+    for m in MODELS:
+        try:
+            resolve_api_key(None, key_env_for(m))
+            out.append(m)
+        except ImageGenError:
+            pass
+    return out
 
 MAX_BODY = 100 * 1024 * 1024  # 100 MB räcker gott för prompt + referensbilder
 _CONTENT_TYPES = {"png": "image/png", "jpeg": "image/jpeg", "webp": "image/webp"}
@@ -92,11 +122,12 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):  # noqa: N802 — BaseHTTPRequestHandler-konvention
         if self.path in ("/healthz", "/health"):
             self._send_json(200, {"ok": True, "service": "imggen", "version": __version__,
-                                  "model": DEFAULT_MODEL})
+                                  "model": DEFAULT_MODEL, "models": _available_models()})
         elif self.path == "/":
             # Självdokumentation: en agent som bara känner endpointen hittar API:t här.
             self._send_json(200, {"service": "imggen", "version": __version__,
-                                  "model": DEFAULT_MODEL, "usage": __doc__})
+                                  "model": DEFAULT_MODEL, "models": _available_models(),
+                                  "usage": __doc__})
         else:
             self._send_json(404, {"error": "okänd väg — GET / (API-doc), GET /healthz eller POST /generate"})
 
@@ -137,8 +168,10 @@ class _Handler(BaseHTTPRequestHandler):
             return
         except ImageGenError as exc:
             # Släpp igenom uppströms status där den är en tydlig signal för klienten;
-            # övriga OpenAI-fel blir 502 (transienta 5xx har redan fått omförsök i _core).
-            status = exc.status if exc.status in (400, 401, 402, 403, 429) else 502
+            # övriga uppströmsfel blir 502 (transienta 5xx har redan fått omförsök i _core).
+            # fal svarar 422 på valideringsfel — för klienten är det en 400.
+            status = 400 if exc.status == 422 else exc.status
+            status = status if status in (400, 401, 402, 403, 429) else 502
             obj = {"error": str(exc)}
             if exc.status:
                 obj["upstream_status"] = exc.status
@@ -179,10 +212,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--port", type=int, default=8811, help="Port (default 8811).")
     args = p.parse_args(argv)
 
-    resolve_api_key()  # faila direkt vid start om nyckel saknas, inte vid första anropet
+    resolve_api_key()  # faila direkt vid start om OpenAI-nyckel saknas, inte vid första anropet
     server = ThreadingHTTPServer((args.host, args.port), _Handler)
     print(f"imggen-server {__version__} lyssnar på http://{args.host}:{args.port} "
-          f"(modell {DEFAULT_MODEL})")
+          f"(default {DEFAULT_MODEL}; tillgängliga: {', '.join(_available_models())})")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
