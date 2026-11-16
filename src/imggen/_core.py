@@ -1,6 +1,7 @@
 """Kärnlogik: generera bilder och spara dem.
 
-Standardmodellen är OpenAI:s gpt-image-2. Öppna modeller nås med samma anrop —
+Standardmodellen är OpenAI:s gpt-image-2.6-sunburst (gpt-image-2.6-flare är den
+snabbare varianten; gpt-image-2 stängs av 2027-02-10). Öppna modeller nås med samma anrop —
 välj med ``model=``: via Replicate (Qwen-Image-2.1, FLUX 3 Image Klein) eller
 via fal.ai (FLUX 3 Image Klein, Fibo 2.0).
 
@@ -22,8 +23,9 @@ from typing import Callable, Iterable, Optional
 
 from . import _fal, _replicate
 
-DEFAULT_MODEL = "gpt-image-2"
-OPENAI_MODELS = ("gpt-image-2",)
+# gpt-image-2 är deprecated hos OpenAI och stängs av 2027-02-10 — kvar tills dess.
+DEFAULT_MODEL = "gpt-image-2.6-sunburst"
+OPENAI_MODELS = ("gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2")
 MODELS = OPENAI_MODELS + tuple(_replicate.REPLICATE_MODELS) + tuple(_fal.FAL_MODELS)
 ENDPOINT = "https://api.openai.com/v1/images/generations"
 EDIT_ENDPOINT = "https://api.openai.com/v1/images/edits"
@@ -164,10 +166,12 @@ def generate(
     ``refs`` är sökvägar till referensbilder (png/jpeg/webp) som skickas med som
     grund — t.ex. ett rumsfoto att möblera om eller en stilreferens. Med refs
     används edits-endpointen i stället för generations. ``input_fidelity`` skickas
-    vidare om satt, men OBS: gpt-image-2 stöder inte parametern (OpenAI svarar
-    400) — den fanns i gpt-image-1. Utelämna den med gpt-image-2.
+    vidare om satt, men OBS: ingen av OpenAI-modellerna här (gpt-image-2.6-*,
+    gpt-image-2) stöder parametern — OpenAI svarar 400. Den fanns i gpt-image-1.
 
-    ``model`` väljer backend: ``gpt-image-2`` (OpenAI, nyckel OPENAI_API_KEY),
+    ``model`` väljer backend: ``gpt-image-2.6-sunburst`` (default), den snabbare
+    ``gpt-image-2.6-flare`` eller ``gpt-image-2`` (avstängs 2027-02-10) — alla
+    OpenAI, nyckel OPENAI_API_KEY —
     en öppen modell via Replicate — ``qwen-image-2.1`` / ``flux-3-klein-replicate``
     (nyckel REPLICATE_API_TOKEN) — eller via fal.ai — ``flux-3-klein`` /
     ``fibo-2`` (nyckel FAL_KEY). ``api_key`` tolkas som nyckeln för vald
@@ -185,7 +189,7 @@ def generate(
         raise ImageGenError(f"Referensbild saknas: {', '.join(missing)}")
 
     if model not in OPENAI_MODELS and background == "transparent":
-        raise ValueError(f"{model} stöder inte transparent bakgrund — använd gpt-image-2")
+        raise ValueError(f"{model} stöder inte transparent bakgrund — använd en OpenAI-modell")
     if model in _replicate.REPLICATE_MODELS:
         image_bytes = _replicate.generate_replicate(
             model, full_prompt, ref_paths=ref_paths, size=size, output_format=output_format,

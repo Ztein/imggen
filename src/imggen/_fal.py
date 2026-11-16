@@ -1,6 +1,6 @@
 """Öppna bildmodeller via fal.ai (FLUX 3 Image Klein, Fibo 2.0).
 
-Samma anropsform som gpt-image-2 i ``_core.generate``: prompt + valfria
+Samma anropsform som OpenAI-modellerna i ``_core.generate``: prompt + valfria
 referensbilder in, bildbytes ut. Bara standardbiblioteket.
 
 fal-anrop görs synkront mot ``https://fal.run/<endpoint>`` med

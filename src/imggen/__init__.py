@@ -1,4 +1,4 @@
-"""imggen — generera bilder med gpt-image-2 eller öppna modeller via Replicate/fal.ai, med en gemensam stil.
+"""imggen — generera bilder med gpt-image-2.6 (Sunburst/Flare) eller öppna modeller via Replicate/fal.ai, med en gemensam stil.
 
 Exempel:
 
@@ -11,7 +11,7 @@ Exempel:
     generate("...", style=CLAY_STYLE, out_path="out/fox.png")
 
     # Med referensbilder som grund (edits-endpointen):
-    generate("furnish this room ...", refs=["rum.jpg"], input_fidelity="high")
+    generate("furnish this room ...", refs=["rum.jpg"])
 
     # Öppen modell via Replicate (kräver REPLICATE_API_TOKEN):
     generate("...", model="qwen-image-2.1", refs=["rum.jpg"], out_path="out/rum.png")
@@ -49,4 +49,4 @@ __all__ = [
     "MODELS",
 ]
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"

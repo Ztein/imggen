@@ -19,8 +19,10 @@ API:
           "quality": "low|medium|high|auto",
           "background": "opaque|transparent",
           "output_format": "png|jpeg|webp",
-          "input_fidelity": "...",          # OBS: stöds EJ av gpt-image-2 → 400 från OpenAI
-          "model": "gpt-image-2",           # default; eller öppna modeller via fal.ai:
+          "input_fidelity": "...",          # OBS: stöds EJ av OpenAI-modellerna → 400 från OpenAI
+          "model": "gpt-image-2.6-sunburst",# default; "gpt-image-2.6-flare" = snabbare;
+                                            # "gpt-image-2" stängs av 2027-02-10;
+                                            # eller öppna modeller via fal.ai:
                                             # "flux-3-klein" (≤10 refs) / "fibo-2" (≤4 refs, bara png)
                                             # eller via Replicate: "qwen-image-2.1" (≤10 refs,
                                             # png/webp) / "flux-3-klein-replicate" (inga refs)

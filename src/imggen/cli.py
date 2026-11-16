@@ -26,7 +26,7 @@ from ._core import (
 def _build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="imggen",
-        description="Generera bilder med gpt-image-2 eller öppna modeller via fal.ai "
+        description="Generera bilder med gpt-image-2.6 eller öppna modeller via Replicate/fal.ai "
         "(parallellt, med gemensam stil).",
     )
     p.add_argument("ids", nargs="*", help="Kör bara dessa id ur --file-kön.")
@@ -40,7 +40,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--input-fidelity", choices=["low", "high"], default=None,
-        help="'high' bevarar mer detalj från referensbilderna.",
+        help="'high' bevarar mer detalj från referensbilderna. Stöds INTE av OpenAI-modellerna (400).",
     )
     p.add_argument("--size", default=None, help=f"Bildstorlek (default {DEFAULT_SIZE} eller filens defaults).")
     p.add_argument("--quality", default=None, help="low / medium / high / auto.")

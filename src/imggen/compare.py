@@ -2,7 +2,7 @@
 HTML-sida där bilderna visas i slumpad ordning (A, B, C …) utan modellnamn.
 
     imggen-compare --file prompts.json
-    imggen-compare --file prompts.json -m gpt-image-2 -m flux-3-klein
+    imggen-compare --file prompts.json -m gpt-image-2.6-sunburst -m gpt-image-2.6-flare
     imggen-compare --prompt "furnish this room ..." --ref rum.jpg --id rum
 
 Bilderna hamnar i <out>/<modell>/<id>.<ext> och sidan i <out>/index.html.
@@ -26,7 +26,7 @@ from pathlib import Path
 from ._core import DEFAULT_SIZE, MODELS, ImageGenError, generate_batch, load_orders_file
 
 # Alla modeller; de som saknar nyckel hoppas över automatiskt.
-DEFAULT_COMPARE = ("gpt-image-2", "qwen-image-2.1", "flux-3-klein-replicate", "flux-3-klein", "fibo-2")
+DEFAULT_COMPARE = ("gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "qwen-image-2.1", "flux-3-klein-replicate", "flux-3-klein", "fibo-2")
 
 
 def _build_parser() -> argparse.ArgumentParser:

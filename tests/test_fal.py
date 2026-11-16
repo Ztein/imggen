@@ -217,7 +217,7 @@ class FalBackendTest(unittest.TestCase):
     # --- jämförelsesidan ------------------------------------------------------
     def test_compare_page_hides_model_names(self):
         out = Path(self.tmp.name) / "cmp"
-        models = ["gpt-image-2", "flux-3-klein", "fibo-2"]
+        models = ["gpt-image-2.6-sunburst", "flux-3-klein", "fibo-2"]
         for m in models:
             (out / m).mkdir(parents=True, exist_ok=True)
             (out / m / "fox.png").write_bytes(PNG)

@@ -1,6 +1,7 @@
 # imggen
 
-Generera bilder med OpenAI:s bildmodell **`gpt-image-2`** ("Image 2") — eller med
+Generera bilder med OpenAI:s bildmodeller **`gpt-image-2.6-sunburst`** och
+**`gpt-image-2.6-flare`** ("Image 2.6") — eller med
 öppna modeller via Replicate (**Qwen-Image-2.1**, **FLUX 3 Image Klein**) och
 fal.ai (**FLUX 3 Image Klein**, **Fibo 2.0**) — med en
 **gemensam stilrad** så att alla bilder hänger ihop. Kör **upp till 10 parallellt**.
@@ -32,11 +33,16 @@ export FAL_KEY=...                  # flux-3-klein, fibo-2
 
 ## Modeller
 
-Välj med `model=` / `--model`. Default är `gpt-image-2`.
+Välj med `model=` / `--model`. Default är `gpt-image-2.6-sunburst`.
+
+> **`gpt-image-2` är deprecated** — OpenAI stänger av den **2027-02-10**. Den går att
+> välja fram till dess, men byt till `gpt-image-2.6-sunburst` eller `-flare`.
 
 | `model` | Leverantör | Nyckel | Referensbilder | Storlek | Format |
 |---------|------------|--------|----------------|---------|--------|
-| `gpt-image-2` | OpenAI | `OPENAI_API_KEY` | flera | godtycklig, multiplar av 16 | png / jpeg / webp, transparent |
+| `gpt-image-2.6-sunburst` | OpenAI — detaljrik, för krävande bilder och retusch (default) | `OPENAI_API_KEY` | flera | godtycklig, multiplar av 16 | png / jpeg / webp, transparent |
+| `gpt-image-2.6-flare` | OpenAI — snabbare (≈2–3× vid låg kvalitet), vardagsbilder | `OPENAI_API_KEY` | flera | godtycklig, multiplar av 16 | png / jpeg / webp, transparent |
+| `gpt-image-2` | OpenAI — **avstängs 2027-02-10** | `OPENAI_API_KEY` | flera | godtycklig, multiplar av 16 | png / jpeg / webp, transparent |
 | `qwen-image-2.1` | Replicate (Alibaba, öppna vikter, körs på H100) | `REPLICATE_API_TOKEN` | upp till 10 | avrundas till multiplar av 32 | png / webp |
 | `flux-3-klein-replicate` | Replicate (Black Forest Labs, körs på L40S) | `REPLICATE_API_TOKEN` | **inga** (bara text-till-bild) | multiplar av 16, max 4 MP | png |
 | `flux-3-klein` | fal.ai (Black Forest Labs, öppna vikter) | `FAL_KEY` | upp till 10 | exakt, 256–4096 px per sida | png / jpeg / webp |
@@ -99,13 +105,13 @@ for r in results:
 |-------|---------|-----------|
 | `prompt` | — | motivbeskrivning (engelska funkar bäst) |
 | `refs` | `None` | sökvägar till referensbilder (png/jpeg/webp) som grund — då används edits-endpointen |
-| `input_fidelity` | `None` | **stöds ej av gpt-image-2** (OpenAI svarar 400) — fanns i gpt-image-1; skicka inte |
+| `input_fidelity` | `None` | **stöds ej av OpenAI-modellerna** (gpt-image-2.6-*, gpt-image-2 — OpenAI svarar 400) — fanns i gpt-image-1; skicka inte |
 | `style` | `None` | gemensam stilrad, klistras in före prompten |
 | `size` | `1024x1536` | godtycklig, kanter i multiplar av 16 (t.ex. `1280x960`, `1024x1024`) |
 | `quality` | `high` | `low` / `medium` / `high` / `auto` |
 | `background` | `opaque` | `opaque` / `transparent` |
 | `output_format` | `png` | `png` / `jpeg` / `webp` |
-| `model` | `gpt-image-2` | se [Modeller](#modeller) |
+| `model` | `gpt-image-2.6-sunburst` | se [Modeller](#modeller) |
 | `out_path` | `None` | om satt: skriv fil och returnera `Path`, annars returnera `bytes` |
 | `api_key` | `None` | annars miljövariabel / `.env` |
 
@@ -138,7 +144,7 @@ på bästa bilden i varje rad; "Visa facit" avslöjar modellerna och räknar iho
 
 ```bash
 imggen-compare --file prompts.json                       # alla modeller som har nyckel
-imggen-compare --file prompts.json -m gpt-image-2 -m qwen-image-2.1
+imggen-compare --file prompts.json -m gpt-image-2.6-sunburst -m gpt-image-2.6-flare
 imggen-compare --prompt "Furnish this room ..." --ref rum.jpg --id rum
 ```
 
@@ -174,7 +180,7 @@ imggen-server --host 127.0.0.1 --port 8811
 ```
 
 - `GET /healthz` → `{"ok": true, "models": [...], ...}` — `models` = de som har nyckel
-- `POST /generate` med JSON: `prompt` (krävs), `model` (default `gpt-image-2`; se
+- `POST /generate` med JSON: `prompt` (krävs), `model` (default `gpt-image-2.6-sunburst`; se
   [Modeller](#modeller) — de öppna kräver respektive nyckel på servern), `style`, `size`, `quality`,
   `background`, `output_format`, `refs`
   (lista av `{"b64": "<base64>", "name": "rum.jpg"}` eller rena base64-strängar)
@@ -205,7 +211,9 @@ filtret, inte nätverket.** Kända triggers: barnrelaterade ord i prompten
 barnrumsinnehåll. Formulera om ("this room", "house-shaped bed") eller byt
 referensbild i stället för att felsöka infrastrukturen.
 
-## Bildmodellen (gpt-image-2)
+## OpenAI-modellerna (gpt-image-2.6-sunburst / -flare)
+Samma parametrar som gpt-image-2 — bytet är bara modellnamnet. Samma tokenpris för
+Sunburst och Flare; Flare är snabbare.
 - **size**: godtycklig — kanter i multiplar av 16, max 3840px, ratio max 3:1.
   Vanliga: `1024x1536` (2:3), `1280x960` (4:3), `1024x1024`, `1280x720` (16:9).
 - **quality**: `low` / `medium` / `high` / `auto`
