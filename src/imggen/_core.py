@@ -141,6 +141,28 @@ def _encode_multipart(fields: dict, files: list[tuple[str, Path]]) -> tuple[byte
     return bytes(buf), boundary
 
 
+@dataclass
+class GenerateResult:
+    """Resultatet av en generering.
+
+    ``image`` är bild-bytes. ``path`` är sökvägen om ``out_path`` angavs, annars
+    None. ``usage`` är leverantörens rapporterade förbrukning, eller None när
+    leverantören inte rapporterar någon — aldrig en gissning:
+
+    - OpenAI: ``{"provider": "openai", "model", "unit": "tokens"}`` plus OpenAI:s
+      ``usage`` oförändrad (``input_tokens``, ``input_tokens_details.text_tokens``/
+      ``image_tokens``, ``output_tokens``, ``output_tokens_details``, ``total_tokens``).
+      Referensbilder syns som ``input_tokens_details.image_tokens``.
+    - Replicate: ``{"provider": "replicate", "model", "unit": "seconds",
+      "predict_time"}`` (GPU-sekunder) när Replicate rapporterar det.
+    - fal: None.
+    """
+
+    image: bytes
+    usage: Optional[dict] = None
+    path: Optional[Path] = None
+
+
 def generate(
     prompt: str,
     *,
@@ -159,7 +181,8 @@ def generate(
     """Generera en bild.
 
     Returnerar bild-bytes. Om ``out_path`` anges skrivs filen och sökvägen
-    (``Path``) returneras i stället.
+    (``Path``) returneras i stället. Behöver du förbrukningen (tokens): använd
+    ``generate_result`` med samma argument.
 
     ``style`` klistras in före prompten (den gemensamma stilraden) om den anges.
 
@@ -178,6 +201,30 @@ def generate(
     leverantör. De öppna modellerna stöder inte transparent bakgrund;
     ``quality`` och ``input_fidelity`` ignoreras.
     """
+    res = generate_result(
+        prompt, refs=refs, style=style, size=size, quality=quality, background=background,
+        output_format=output_format, input_fidelity=input_fidelity, model=model,
+        api_key=api_key, out_path=out_path, timeout=timeout,
+    )
+    return res.path if res.path is not None else res.image
+
+
+def generate_result(
+    prompt: str,
+    *,
+    refs: Optional[Iterable[os.PathLike | str]] = None,
+    style: Optional[str] = None,
+    size: str = DEFAULT_SIZE,
+    quality: str = "high",
+    background: str = "opaque",
+    output_format: str = "png",
+    input_fidelity: Optional[str] = None,
+    model: str = DEFAULT_MODEL,
+    api_key: Optional[str] = None,
+    out_path: Optional[os.PathLike | str] = None,
+    timeout: int = DEFAULT_TIMEOUT,
+) -> GenerateResult:
+    """Som ``generate``, men returnerar ``GenerateResult`` med bild och förbrukning."""
     if model not in MODELS:
         raise ValueError(f"Okänd modell {model!r}. Välj bland: {', '.join(MODELS)}")
     api_key = resolve_api_key(api_key, key_env_for(model))
@@ -191,17 +238,17 @@ def generate(
     if model not in OPENAI_MODELS and background == "transparent":
         raise ValueError(f"{model} stöder inte transparent bakgrund — använd en OpenAI-modell")
     if model in _replicate.REPLICATE_MODELS:
-        image_bytes = _replicate.generate_replicate(
+        image_bytes, usage = _replicate.generate_replicate(
             model, full_prompt, ref_paths=ref_paths, size=size, output_format=output_format,
             api_key=api_key, timeout=timeout, error_cls=ImageGenError,
         )
-        return _write_or_return(image_bytes, out_path)
+        return _result(image_bytes, usage, out_path)
     if model in _fal.FAL_MODELS:
         image_bytes = _fal.generate_fal(
             model, full_prompt, ref_paths=ref_paths, size=size, output_format=output_format,
             api_key=api_key, timeout=timeout, request=_request, error_cls=ImageGenError,
         )
-        return _write_or_return(image_bytes, out_path)
+        return _result(image_bytes, None, out_path)  # fal rapporterar ingen förbrukning
 
     auth = f"Bearer {api_key}"
     if ref_paths:
@@ -237,16 +284,23 @@ def generate(
         b64 = resp["data"][0]["b64_json"]
     except (KeyError, IndexError):
         raise ImageGenError(f"Oväntat svar: {json.dumps(resp)[:300]}") from None
-    return _write_or_return(base64.b64decode(b64), out_path)
+    usage = resp.get("usage")
+    if isinstance(usage, dict):
+        usage = {"provider": "openai", "model": model, "unit": "tokens", **usage}
+    else:
+        usage = None
+    return _result(base64.b64decode(b64), usage, out_path)
 
 
-def _write_or_return(image_bytes: bytes, out_path: Optional[os.PathLike | str]) -> bytes | Path:
+def _result(
+    image_bytes: bytes, usage: Optional[dict], out_path: Optional[os.PathLike | str]
+) -> GenerateResult:
+    path = None
     if out_path is not None:
-        out = Path(out_path)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_bytes(image_bytes)
-        return out
-    return image_bytes
+        path = Path(out_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(image_bytes)
+    return GenerateResult(image=image_bytes, usage=usage, path=path)
 
 
 @dataclass
@@ -255,6 +309,7 @@ class BatchResult:
     path: Optional[Path] = None
     error: Optional[str] = None
     skipped: bool = False
+    usage: Optional[dict] = None  # se GenerateResult.usage
 
     @property
     def ok(self) -> bool:
@@ -302,7 +357,7 @@ def generate_batch(
             return res
         emit("start", BatchResult(id=oid))
         try:
-            saved = generate(
+            saved = generate_result(
                 order["prompt"],
                 refs=order.get("refs") or defaults.get("refs"),
                 style=order.get("styleOverride", style),
@@ -315,7 +370,7 @@ def generate_batch(
                 api_key=key,
                 out_path=out_path,
             )
-            res = BatchResult(id=oid, path=Path(saved))
+            res = BatchResult(id=oid, path=saved.path, usage=saved.usage)
             emit("done", res)
             return res
         except Exception as exc:  # noqa: BLE001 — rapportera per bild, stoppa inte batchen

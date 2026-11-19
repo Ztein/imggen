@@ -116,8 +116,38 @@ for r in results:
 | `api_key` | `None` | annars miljövariabel / `.env` |
 
 `generate_batch(orders, ...)` tar en lista av dicts (`id` + `prompt` + valfria fält),
-kör dem parallellt och returnerar `BatchResult`-objekt (`.id`, `.path`, `.error`, `.ok`).
+kör dem parallellt och returnerar `BatchResult`-objekt (`.id`, `.path`, `.error`, `.ok`,
+`.usage`).
 Varje order kan ha `styleOverride` för att avvika från den gemensamma stilen.
+
+### Förbrukning och faktisk kostnad: `generate_result(...)`
+
+`generate_result` tar samma argument som `generate` men returnerar ett
+`GenerateResult` med `.image` (bytes), `.path` (om `out_path` angavs) och
+`.usage`: det leverantören rapporterade att bilden drog.
+
+```python
+from imggen import generate_result
+
+res = generate_result("a cozy reading nook", refs=["rum.jpg"], quality="low")
+res.usage
+# {"provider": "openai", "model": "gpt-image-2.6-sunburst", "unit": "tokens",
+#  "input_tokens": 1043, "input_tokens_details": {"image_tokens": 1024, "text_tokens": 19},
+#  "output_tokens": 824, "output_tokens_details": {"image_tokens": 824, "text_tokens": 0},
+#  "total_tokens": 1867}
+```
+
+| Leverantör | `usage` |
+|------------|---------|
+| OpenAI | `provider`, `model`, `unit: "tokens"` plus OpenAI:s `usage` oförändrad. Referensbilder syns som `input_tokens_details.image_tokens` |
+| Replicate | `provider`, `model`, `unit: "seconds"`, `predict_time` (GPU-sekunder), när Replicate rapporterar det |
+| fal.ai | `None`: fal rapporterar ingen förbrukning |
+
+Faktisk kostnad = tokens × tokenpriset för modellen. För gpt-image-2.6 (Sunburst
+och Flare, samma pris) är det text in $5, bild in $8 och bild ut $30 per 1M tokens
+(november 2026). Imggen räknar inte ut kostnaden själv, eftersom priserna ändras;
+klienten håller prislistan. `usage` är `None` när inget rapporterades, aldrig en
+gissning och aldrig 0.
 
 ## Använd som CLI
 
@@ -184,7 +214,11 @@ imggen-server --host 127.0.0.1 --port 8811
   [Modeller](#modeller) — de öppna kräver respektive nyckel på servern), `style`, `size`, `quality`,
   `background`, `output_format`, `refs`
   (lista av `{"b64": "<base64>", "name": "rum.jpg"}` eller rena base64-strängar)
-  och `response` (`image` = råa bildbytes, default; `json` = `{"b64", "output_format"}`).
+  och `response` (`image` = råa bildbytes, default; `json` = `{"b64", "output_format", "usage"}`).
+- Förbrukningen (se [ovan](#förbrukning-och-faktisk-kostnad-generate_result)) kommer med i
+  varje lyckat svar: som fältet `usage` i JSON-svaret, och som svarsheadern
+  `X-Imggen-Usage` (kompakt JSON) när svaret är råa bildbytes. `null` betyder att
+  leverantören inte rapporterade något. Saknas headern helt är servern äldre än 0.6.0.
 
 Servern har ingen egen auth — kör den bara på localhost eller bakom ett privat
 nät (t.ex. Tailscale), aldrig öppet mot internet.

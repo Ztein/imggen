@@ -164,7 +164,8 @@ def generate_replicate(
     api_key: str,
     timeout: int,
     error_cls: type[Exception],
-) -> bytes:
+) -> tuple[bytes, Optional[dict]]:
+    """Returnerar (bild-bytes, förbrukning) — se ``usage_from_prediction``."""
     spec = REPLICATE_MODELS[model]
     # Validera mot modellens gränser innan något laddas upp.
     build_input(model, prompt, ["x"] * len(ref_paths), size, output_format)
@@ -186,4 +187,16 @@ def generate_replicate(
     url = out[0] if isinstance(out, list) and out else out
     if not isinstance(url, str):
         raise error_cls(f"Oväntat output från Replicate: {json.dumps(out)[:300]}")
-    return client.download(url)
+    return client.download(url), usage_from_prediction(model, pred)
+
+
+def usage_from_prediction(model: str, pred: dict) -> Optional[dict]:
+    """GPU-sekunder som Replicate rapporterar (``metrics.predict_time``), annars None.
+
+    Replicate tar betalt per GPU-sekund; priset per sekund beror på hårdvaran, så
+    klienten räknar kostnaden själv. Saknas måttet gissar vi inte.
+    """
+    t = (pred.get("metrics") or {}).get("predict_time")
+    if not isinstance(t, (int, float)):
+        return None
+    return {"provider": "replicate", "model": model, "unit": "seconds", "predict_time": t}

@@ -33,7 +33,18 @@ API:
           "response": "image|json"           # default "image" = råa bildbytes
         }
         → bildbytes (image/png|jpeg|webp), eller med "response":"json":
-          {"b64": "...", "output_format": "png"}
+          {"b64": "...", "output_format": "png", "usage": {...} | null}
+
+Förbrukning (usage): vad bilden faktiskt drog, för att räkna faktisk kostnad.
+Med råa bytes ligger samma JSON i svarsheadern X-Imggen-Usage ("null" om
+leverantören inte rapporterar något; saknas headern är servern äldre än 0.6.0).
+OpenAI-modellerna: {"provider": "openai", "model": "...", "unit": "tokens",
+"input_tokens", "input_tokens_details": {"text_tokens", "image_tokens"},
+"output_tokens", "output_tokens_details": {...}, "total_tokens"} — OpenAI:s egna
+fält oförändrade; referensbilder syns som input image_tokens. Kostnad = tokens ×
+tokenpris för modellen (gpt-image-2.6: text in $5, bild in $8, bild ut $30 per
+1M tokens, 2026-11). Replicate: {"provider": "replicate", "unit": "seconds",
+"predict_time"} (GPU-sekunder). fal: null. Imggen gissar aldrig en förbrukning.
 
 De öppna modellerna kräver FAL_KEY (flux-3-klein, fibo-2) eller REPLICATE_API_TOKEN
 (qwen-image-2.1, flux-3-klein-replicate) på servern. 402 = kontot saknar krediter. De stöder inte
@@ -68,7 +79,7 @@ from ._core import (
     DEFAULT_SIZE,
     MODELS,
     ImageGenError,
-    generate,
+    generate_result,
     key_env_for,
     resolve_api_key,
 )
@@ -151,7 +162,7 @@ class _Handler(BaseHTTPRequestHandler):
 
             with tempfile.TemporaryDirectory(prefix="imggen-refs-") as tmp:
                 refs = _decode_refs(req.get("refs") or [], Path(tmp)) or None
-                image = generate(
+                result = generate_result(
                     prompt,
                     refs=refs,
                     style=req.get("style"),
@@ -194,13 +205,17 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json(status, obj)
             return
 
+        image = result.image
         if req.get("response") == "json":
             self._send_json(200, {"b64": base64.b64encode(image).decode("ascii"),
-                                  "output_format": output_format})
+                                  "output_format": output_format, "usage": result.usage})
         else:
             self.send_response(200)
             self.send_header("Content-Type", _CONTENT_TYPES.get(output_format, "application/octet-stream"))
             self.send_header("Content-Length", str(len(image)))
+            # Alltid med: "null" = leverantören rapporterade ingen förbrukning.
+            # Saknas headern helt är servern äldre än v0.6.0.
+            self.send_header("X-Imggen-Usage", json.dumps(result.usage, separators=(",", ":")))
             self.end_headers()
             self.wfile.write(image)
 

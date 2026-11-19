@@ -29,6 +29,8 @@ from ._core import (
     BatchResult,
     ImageGenError,
     generate,
+    generate_result,
+    GenerateResult,
     generate_batch,
     load_orders_file,
     resolve_api_key,
@@ -39,6 +41,8 @@ from ._core import (
 
 __all__ = [
     "generate",
+    "generate_result",
+    "GenerateResult",
     "generate_batch",
     "load_orders_file",
     "resolve_api_key",
@@ -49,4 +53,4 @@ __all__ = [
     "MODELS",
 ]
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
